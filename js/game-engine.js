@@ -114,6 +114,8 @@ class DoomEngine {
         this.wadFile = null;
         this.fps = 60;
         this.currentTitle = '';
+        this._sessionSeq = 0;
+        this._currentSessionSeq = 0;
         this._aborted = false;
         this._lastStart = null;
         this._readyResolve = null;
@@ -506,6 +508,9 @@ class DoomEngine {
             options.initFs = opts.initFs;
         }
 
+        // رقم جلسة جديد: أحداث الخروج من جلسات سابقة تُتجاهَل لاحقاً
+        this._currentSessionSeq = ++this._sessionSeq;
+
         let props;
         try {
             props = Dos(this.container, options);
@@ -560,21 +565,31 @@ class DoomEngine {
             this.ci = arg;
             clearTimeout(this._readyTimer);
             this._readyResolve?.();
-            this._attachCiEvents();
+            this._attachCiEvents(this._currentSessionSeq);
         } else if (event === 'emu-ready') {
             this.updateProgress(Math.max(this._currentProgress(), 65));
             this.updateStatus('تم تحميل محاكي DOSBox...');
         }
     }
 
-    _attachCiEvents() {
+    _attachCiEvents(sessionSeq) {
         if (!this.ci?.events) return;
         try {
-            this.ci.events().onFrame(() => this._countFrame());
+            this.ci.events().onFrame(() => {
+                if (sessionSeq === this._sessionSeq) this._countFrame();
+            });
             this.ci.events().onExit(() => {
+                // تجاهل خروج جلسة قديمة وصل متأخراً أثناء تشغيل لعبة جديدة
+                if (sessionSeq !== this._sessionSeq) {
+                    console.log(' تجاهل حدث خروج لجلسة قديمة');
+                    return;
+                }
                 console.log(' انتهت اللعبة (DOSBox exit)');
+                const wasRunning = this.isRunning;
                 this.isRunning = false;
-                this.onExitCallback?.();
+                // لا نُعلم الواجهة إلا إذا خرجت اللعبة من تلقاء نفسها أثناء عملها
+                // (الخروج اليدوي من الواجهة يمرّ عبر engineExit ولديه معالجته الخاصة)
+                if (wasRunning) this.onExitCallback?.();
             });
             this.ci.events().onMessage((type, ...args) => {
                 if (type === 'error') console.error(' DOSBox:', ...args);

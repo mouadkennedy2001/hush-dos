@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DOOM II — العب ألعاب DOS في المتصفح</title>
-    <meta name="description" content="تشغيل DOOM II وألعاب MS-DOS أخرى داخل المتصفح عبر DOSBox و WebAssembly مع مكتبة js-dos المحلية.">
+    <title>Hush-DOS — مكتبة ألعاب DOS في المتصفح</title>
+    <meta name="description" content="Hush-DOS: تشغيل DOOM II وألعاب MS-DOS الكلاسيكية داخل المتصفح عبر DOSBox و WebAssembly، مع تحكم لمس ويد تحكم ووضع تلفاز.">
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="lib/js-dos/js-dos.css">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ff4500' d='M12 22c4.4 0 7.5-3 7.5-7.2 0-2.8-1.4-4.9-2.9-6.6-.4 1-1 1.7-1.9 2.1C14.3 7.5 13.5 4.6 11 2c.5 3-.4 4.8-1.9 6.5C7.7 10.2 6.6 12 6.6 14.3 6.6 19 8.6 22 12 22z'/%3E%3C/svg%3E">
@@ -39,20 +39,37 @@
         <symbol id="i-target" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></g></symbol>
         <symbol id="i-zap" viewBox="0 0 24 24"><path fill="currentColor" d="M13 2 4.5 13.5H11L9.8 22l8.7-11.5H12L13 2z"/></symbol>
         <symbol id="i-keyboard" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="6.5" width="19" height="11" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9.5 14h5" stroke-linecap="round"/></g></symbol>
+        <symbol id="i-contrast" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></g></symbol>
+        <symbol id="i-tv" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4" stroke-linecap="round"/></g></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></g></symbol>
+        <symbol id="i-atom" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)"/></g></symbol>
         <symbol id="i-sword" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5 20 3l-.5 5.5L8 20l-2.5-.5L5 17 14.5 3.5z"/><path d="m13 7 4 4M5 17l2 2M3 21l2-2"/></g></symbol>
     </defs>
 </svg>
 
 <div class="bg-animation" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
 
+<!-- ===== شاشة إقلاع MS-DOS ===== -->
+<div id="boot-screen" role="status" aria-label="شاشة إقلاع النظام">
+    <div class="boot-inner">
+        <pre id="boot-text"></pre>
+        <button type="button" id="btn-boot-skip" class="boot-skip">
+            <svg class="ic"><use href="#i-play"/></svg><span>تخطي الإقلاع — اضغط أي مفتاح أو انقر هنا</span>
+        </button>
+    </div>
+</div>
+
 <!-- ===== شاشة البداية ===== -->
 <main id="splash-screen" class="screen active">
     <header class="topbar">
         <div class="brand">
             <svg class="icon-flame" aria-hidden="true"><use href="#i-flame"/></svg>
-            <span class="brand-text">DOOM <b>II</b></span>
+            <span class="brand-text">HUSH<b>-DOS</b></span>
         </div>
         <nav class="topnav" aria-label="التنقل الرئيسي">
+            <button type="button" class="btn btn-ghost" id="btn-home" title="الصفحة الرئيسية / المتجر">
+                <svg class="ic"><use href="#i-grid"/></svg><span>المتجر</span>
+            </button>
             <button type="button" class="btn btn-ghost" id="btn-library" title="مكتبة الألعاب">
                 <svg class="ic"><use href="#i-grid"/></svg><span>المكتبة</span>
             </button>
@@ -62,15 +79,46 @@
             <button type="button" class="btn btn-ghost" id="btn-about" title="عن المشروع">
                 <svg class="ic"><use href="#i-info"/></svg><span>حول</span>
             </button>
+            <button type="button" class="btn btn-ghost btn-icon-nav" id="btn-theme" title="التبديل بين التصميم الحديث والكلاسيكي" aria-label="تبديل التصميم">
+                <svg class="ic"><use href="#i-contrast"/></svg>
+            </button>
+            <button type="button" class="btn btn-ghost btn-icon-nav" id="btn-tv" title="وضع التلفاز (تنقل بالأسهم أو يد التحكم)" aria-label="وضع التلفاز">
+                <svg class="ic"><use href="#i-tv"/></svg>
+            </button>
         </nav>
     </header>
+
+    <div class="splash-layout">
+        <aside class="lib-sidebar" aria-label="مكتبة الألعاب">
+            <h3 class="side-title"><svg class="ic"><use href="#i-grid"/></svg> المكتبة</h3>
+            <label class="side-search">
+                <svg class="ic"><use href="#i-search"/></svg>
+                <input type="search" id="lib-search" placeholder="ابحث في المكتبة..." aria-label="بحث في المكتبة">
+            </label>
+            <ul class="side-list" id="lib-list">
+                <li><button type="button" class="side-game btn-play-game" data-game="doom2" data-title="DOOM II" data-search="doom ii hell on earth دوم"><svg class="ic"><use href="#i-flame"/></svg><span>DOOM II</span><span class="side-year">1993</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="doom" data-url="games/doom.jsdos" data-title="DOOM (1993)" data-search="doom 1993 دوم"><svg class="ic"><use href="#i-target"/></svg><span>DOOM</span><span class="side-year">1993</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="wolf3d" data-url="games/wolf3d.jsdos" data-title="Wolfenstein 3D" data-search="wolfenstein 3d wolf ولف"><svg class="ic"><use href="#i-grid"/></svg><span>Wolfenstein 3D</span><span class="side-year">1992</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="heretic" data-url="games/heretic.jsdos" data-title="Heretic" data-search="heretic هرطق"><svg class="ic"><use href="#i-sword"/></svg><span>Heretic</span><span class="side-year">1994</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="duke3d" data-url="games/duke3d.jsdos" data-title="Duke Nukem 3D" data-search="duke nukem 3d ديوك"><svg class="ic"><use href="#i-zap"/></svg><span>Duke Nukem 3D</span><span class="side-year">1996</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="quake" data-url="games/quake.jsdos" data-title="Quake" data-search="quake كويك"><svg class="ic"><use href="#i-atom"/></svg><span>Quake</span><span class="side-year">1996</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="prince" data-url="games/prince.jsdos" data-title="Prince of Persia" data-search="prince of persia أمير بلاد فارس"><svg class="ic"><use href="#i-chev-right"/></svg><span>Prince of Persia</span><span class="side-year">1989</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="catacomb" data-url="games/catacomb.jsdos" data-title="Catacomb 3-D" data-search="catacomb 3d كاتاكومب"><svg class="ic"><use href="#i-disc"/></svg><span>Catacomb 3-D</span><span class="side-year">1991</span></button></li>
+                <li><button type="button" class="side-game btn-play-game" data-game="digger" data-url="games/digger.jsdos" data-title="Digger" data-search="digger ديغر حفر"><svg class="ic"><use href="#i-zap"/></svg><span>Digger</span><span class="side-year">1983</span></button></li>
+                <li><button type="button" class="side-game btn-goldsrc-info" data-title="Half-Life" data-search="half life هاف لايف goldsrc"><svg class="ic"><use href="#i-atom"/></svg><span>Half-Life</span><span class="side-badge">GoldSrc</span></button></li>
+                <li><button type="button" class="side-game btn-goldsrc-info" data-title="Counter-Strike" data-search="counter strike كاونتر سترايك cs goldsrc"><svg class="ic"><use href="#i-target"/></svg><span>Counter-Strike</span><span class="side-badge">GoldSrc</span></button></li>
+                <li><button type="button" class="side-game btn-open-library"><svg class="ic"><use href="#i-upload"/></svg><span>شغّل لعبتك الخاصة</span></button></li>
+            </ul>
+            <p class="side-note">ألعاب GoldSrc تعمل بمحرك ويندوز أصلي ولا يمكن تشغيلها في DOSBox — بطاقاتها تعريفية.</p>
+        </aside>
+        <div class="splash-main">
     <section class="hero">
         <div class="hero-badge">
             <svg class="ic"><use href="#i-flame"/></svg>
             <span>DOSBox عبر WebAssembly — بلا أي تثبيت</span>
         </div>
         <h1 class="hero-title">DOOM II</h1>
-        <p class="hero-sub">Hell on Earth — اللعبة الكلاسيكية الأصلية (id Software, 1993) تعمل كاملة داخل متصفحك، إضافة إلى مكتبة ألعاب DOS أخرى جاهزة للتشغيل الفوري.</p>
+        <p class="hero-sub">Hell on Earth — اللعبة الكلاسيكية الأصلية (id Software, 1993) تعمل كاملة داخل متصفحك، كل ذلك داخل مكتبة <b>Hush-DOS</b> بأسلوب Steam، مع تحكم لمس ويد تحكم ووضع تلفاز.</p>
 
         <div class="hero-actions">
             <button type="button" class="btn btn-primary btn-xl" id="btn-play" title="تشغيل DOOM II">
@@ -113,8 +161,26 @@
                 <svg class="ic big"><use href="#i-zap"/></svg>
                 <span class="mini-name">Digger</span><span class="mini-tag">لعبة الحفر الكلاسيكية 1983</span>
             </button>
+            <button type="button" class="mini-card btn-play-game" data-game="duke3d" data-url="games/duke3d.jsdos" data-title="Duke Nukem 3D">
+                <svg class="ic big"><use href="#i-zap"/></svg>
+                <span class="mini-name">Duke Nukem 3D</span><span class="mini-tag">ملك التصويب 1996</span>
+            </button>
+            <button type="button" class="mini-card btn-play-game" data-game="quake" data-url="games/quake.jsdos" data-title="Quake">
+                <svg class="ic big"><use href="#i-atom"/></svg>
+                <span class="mini-name">Quake</span><span class="mini-tag">ثلاثي الأبعاد الحقيقي 1996</span>
+            </button>
+            <button type="button" class="mini-card btn-play-game" data-game="heretic" data-url="games/heretic.jsdos" data-title="Heretic">
+                <svg class="ic big"><use href="#i-sword"/></svg>
+                <span class="mini-name">Heretic</span><span class="mini-tag">سحر وفانتازيا 1994</span>
+            </button>
+            <button type="button" class="mini-card btn-play-game" data-game="wolf3d" data-url="games/wolf3d.jsdos" data-title="Wolfenstein 3D">
+                <svg class="ic big"><use href="#i-grid"/></svg>
+                <span class="mini-name">Wolfenstein 3D</span><span class="mini-tag">أبو التصويب الحديث 1992</span>
+            </button>
         </div>
     </section>
+        </div>
+    </div>
 
     <footer class="splash-footer">
         <svg class="ic"><use href="#i-info"/></svg>
@@ -145,6 +211,8 @@
                 <svg class="ic ic-expand"><use href="#i-expand"/></svg>
                 <svg class="ic ic-compress"><use href="#i-compress"/></svg>
             </button>
+            <button type="button" class="btn btn-tool" id="btn-hints" title="إظهار/إخفاء تلميحات التحكم" aria-label="تلميحات التحكم"><svg class="ic"><use href="#i-keyboard"/></svg></button>
+            <button type="button" class="btn btn-tool" id="btn-touch" title="إظهار/إخفاء عصا اللمس ويد التحكم على الشاشة" aria-label="عصا اللمس"><svg class="ic"><use href="#i-gamepad"/></svg></button>
             <button type="button" class="btn btn-tool btn-danger-tool" id="btn-exit" title="الخروج إلى القائمة" aria-label="خروج">
                 <svg class="ic"><use href="#i-exit"/></svg>
             </button>
@@ -170,6 +238,16 @@
         </div>
     </div>
 
+    <div id="pc-hints" class="pc-hints" aria-label="تلميحات لوحة المفاتيح">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> حركة</span>
+        <span><kbd>Ctrl</kbd> إطلاق</span>
+        <span><kbd>Space</kbd> فتح / تفاعل</span>
+        <span><kbd>Shift</kbd> ركض</span>
+        <span><kbd>1</kbd>–<kbd>7</kbd> سلاح</span>
+        <span><kbd>P</kbd> إيقاف</span>
+        <span><kbd>F11</kbd> ملء شاشة</span>
+    </div>
+
     <div class="status-bar" aria-label="حالة اللعبة">
         <div class="gstat"><span class="gstat-label">اللعبة</span><span class="gstat-value" id="stat-game">—</span></div>
         <div class="gstat"><span class="gstat-label">الإطارات</span><span class="gstat-value" id="stat-fps">0</span></div>
@@ -177,21 +255,18 @@
         <div class="gstat"><span class="gstat-label">الصوت</span><span class="gstat-value" id="stat-sound">يعمل</span></div>
     </div>
 
-    <!-- أزرار لمس (تظهر على الشاشات الصغيرة) -->
+    <!-- تحكم لمس: عصا افتراضية يساراً وأزرار مُعلّمة يميناً -->
     <div class="mobile-controls" id="touch-controls" aria-label="أزرار التحكم باللمس">
-        <div class="touch-cluster">
-            <button type="button" class="touch-btn" data-key-code="265" aria-label="أعلى"><svg class="ic"><use href="#i-chev-up"/></svg></button>
-            <div class="touch-row">
-                <button type="button" class="touch-btn" data-key-code="263" aria-label="يسار"><svg class="ic"><use href="#i-chev-left"/></svg></button>
-                <button type="button" class="touch-btn" data-key-code="264" aria-label="أسفل"><svg class="ic"><use href="#i-chev-down"/></svg></button>
-                <button type="button" class="touch-btn" data-key-code="262" aria-label="يمين"><svg class="ic"><use href="#i-chev-right"/></svg></button>
-            </div>
+        <div id="touch-joystick" class="touch-joystick" role="application" aria-label="عصا التحكم اللمسية للحركة">
+            <div id="joystick-knob" class="joystick-knob"></div>
         </div>
         <div class="touch-cluster touch-actions">
-            <button type="button" class="touch-btn touch-fire" data-key-code="341" aria-label="إطلاق (Ctrl)"><svg class="ic"><use href="#i-target"/></svg></button>
-            <button type="button" class="touch-btn" data-key-code="32" aria-label="فتح (Space)"><svg class="ic"><use href="#i-check"/></svg></button>
-            <button type="button" class="touch-btn" data-key-code="340" aria-label="ركض (Shift)"><svg class="ic"><use href="#i-zap"/></svg></button>
-            <button type="button" class="touch-btn" data-key-code="257" aria-label="إدخال (Enter)"><svg class="ic"><use href="#i-play"/></svg></button>
+            <button type="button" class="touch-btn touch-fire" data-key-code="341" aria-label="إطلاق (Ctrl)"><svg class="ic"><use href="#i-target"/></svg><span class="touch-btn-label">إطلاق</span></button>
+            <button type="button" class="touch-btn" data-key-code="32" aria-label="فتح (Space)"><svg class="ic"><use href="#i-check"/></svg><span class="touch-btn-label">فتح</span></button>
+            <button type="button" class="touch-btn" data-key-code="340" aria-label="ركض (Shift)"><svg class="ic"><use href="#i-zap"/></svg><span class="touch-btn-label">ركض</span></button>
+            <button type="button" class="touch-btn" id="touch-weapon" aria-label="تبديل السلاح"><svg class="ic"><use href="#i-sword"/></svg><span class="touch-btn-label">سلاح</span></button>
+            <button type="button" class="touch-btn" data-key-code="257" aria-label="إدخال (Enter)"><svg class="ic"><use href="#i-play"/></svg><span class="touch-btn-label">إدخال</span></button>
+            <button type="button" class="touch-btn" id="touch-exit" aria-label="القائمة داخل اللعبة (Esc)"><svg class="ic"><use href="#i-exit"/></svg><span class="touch-btn-label">قائمة</span></button>
         </div>
     </div>
 </section>
@@ -228,6 +303,50 @@
                     <svg class="ic card-icon"><use href="#i-zap"/></svg>
                     <h4>Digger</h4><p>لعبة الحفر والجواهر الكلاسيكية (1983) — خفيفة وسريعة.</p>
                     <button type="button" class="btn btn-primary btn-play-game" data-game="digger" data-url="games/digger.jsdos" data-title="Digger"><svg class="ic"><use href="#i-play"/></svg><span>تشغيل</span></button>
+                </article>
+            </div>
+
+            <div class="games-grid">
+                <article class="game-card">
+                    <svg class="ic card-icon"><use href="#i-grid"/></svg>
+                    <h4>Wolfenstein 3D</h4><p>أبو ألعاب التصويب الحديثة (1992) من id Software — حزمة DOS أصلية تعمل كاملة.</p>
+                    <button type="button" class="btn btn-primary btn-play-game" data-game="wolf3d" data-url="games/wolf3d.jsdos" data-title="Wolfenstein 3D"><svg class="ic"><use href="#i-play"/></svg><span>تشغيل</span></button>
+                </article>
+                <article class="game-card">
+                    <svg class="ic card-icon"><use href="#i-sword"/></svg>
+                    <h4>Heretic</h4><p>تصويب وفانتازيا بسحر وأسلحة غريبة (1994) بمحرك محسّن من DOOM.</p>
+                    <button type="button" class="btn btn-primary btn-play-game" data-game="heretic" data-url="games/heretic.jsdos" data-title="Heretic"><svg class="ic"><use href="#i-play"/></svg><span>تشغيل</span></button>
+                </article>
+                <article class="game-card">
+                    <svg class="ic card-icon"><use href="#i-zap"/></svg>
+                    <h4>Duke Nukem 3D</h4><p>نسخة الشير وير الرسمية v1.3D ‏(1996) — ملك التصويب في التسعينات.</p>
+                    <button type="button" class="btn btn-primary btn-play-game" data-game="duke3d" data-url="games/duke3d.jsdos" data-title="Duke Nukem 3D"><svg class="ic"><use href="#i-play"/></svg><span>تشغيل</span></button>
+                </article>
+                <article class="game-card">
+                    <svg class="ic card-icon"><use href="#i-atom"/></svg>
+                    <h4>Quake</h4><p>أول ثلاثية أبعاد حقيقية من id Software (1996) — نسخة DOS Shareware v1.06.</p>
+                    <button type="button" class="btn btn-primary btn-play-game" data-game="quake" data-url="games/quake.jsdos" data-title="Quake"><svg class="ic"><use href="#i-play"/></svg><span>تشغيل</span></button>
+                </article>
+            </div>
+
+            <h4 class="upload-title"><svg class="ic"><use href="#i-atom"/></svg> GoldSrc — بطاقات تعريفية (محرك ويندوز)</h4>
+            <p class="hint goldsrc-note"><svg class="ic"><use href="#i-warn"/></svg><span>ألعاب GoldSrc مبنية بمحرك ويندوز أصلي ولا يمكن تشغيلها داخل DOSBox/WebAssembly. هذه البطاقات تعريفية، مع زر لتشغيل بديل DOS قريب الروح يعمل فعلياً هنا.</span></p>
+            <div class="games-grid">
+                <article class="game-card game-card-info">
+                    <svg class="ic card-icon"><use href="#i-atom"/></svg>
+                    <h4>Half-Life</h4><p>تحفة Valve ‏(1998) بمحرك GoldSrc لنظام ويندوز — لا توجد نسخة DOS لها. البديل المقترح: Quake لأجواء التصويب ثلاثي الأبعاد المبكرة.</p>
+                    <div class="btn-row">
+                        <button type="button" class="btn btn-secondary btn-goldsrc-info" data-title="Half-Life"><svg class="ic"><use href="#i-info"/></svg><span>معلومات التوافق</span></button>
+                        <button type="button" class="btn btn-primary btn-play-game" data-game="quake" data-url="games/quake.jsdos" data-title="Quake — بديل DOS لـ Half-Life"><svg class="ic"><use href="#i-play"/></svg><span>العب البديل DOS</span></button>
+                    </div>
+                </article>
+                <article class="game-card game-card-info">
+                    <svg class="ic card-icon"><use href="#i-target"/></svg>
+                    <h4>Counter-Strike</h4><p>بدأ موداً لـ Half-Life ‏(1999) ويعتمد GoldSrc وخوادم ويندوز — لن يعمل في DOSBox. البديل المقترح: Duke Nukem 3D لقتال سريع بمنظور الشخص الأول.</p>
+                    <div class="btn-row">
+                        <button type="button" class="btn btn-secondary btn-goldsrc-info" data-title="Counter-Strike"><svg class="ic"><use href="#i-info"/></svg><span>معلومات التوافق</span></button>
+                        <button type="button" class="btn btn-primary btn-play-game" data-game="duke3d" data-url="games/duke3d.jsdos" data-title="Duke Nukem 3D — بديل DOS لـ Counter-Strike"><svg class="ic"><use href="#i-play"/></svg><span>العب البديل DOS</span></button>
+                    </div>
                 </article>
             </div>
 
@@ -290,9 +409,17 @@
                     <tr><td><kbd>P</kbd></td><td>إيقاف / استئناف اللعبة</td></tr>
                     <tr><td><kbd>F11</kbd></td><td>ملء الشاشة</td></tr>
                     <tr><td><kbd>Esc</kbd></td><td>القوائم داخل اللعبة</td></tr>
+                    <tr><td>عصا اللمس اليسرى</td><td>الحركة والالتفاف على الجوال (تظهر تلقائياً أو من زر يد التحكم)</td></tr>
+                    <tr><td>العصا اليسرى / <kbd>D-pad</kbd></td><td>يد التحكم: الحركة داخل اللعبة والتنقل في الواجهة والقوائم</td></tr>
+                    <tr><td><kbd>A</kbd> أو <kbd>RT</kbd></td><td>إطلاق النار في يد التحكم</td></tr>
+                    <tr><td><kbd>X</kbd> أو <kbd>RB</kbd></td><td>فتح الأبواب والتفاعل في يد التحكم</td></tr>
+                    <tr><td><kbd>LB</kbd></td><td>الركض في يد التحكم</td></tr>
+                    <tr><td><kbd>Y</kbd></td><td>تبديل السلاح في يد التحكم</td></tr>
+                    <tr><td><kbd>Start</kbd> / <kbd>Back</kbd></td><td>إيقاف اللعبة / القائمة داخل اللعبة في يد التحكم</td></tr>
+                    <tr><td>وضع التلفاز</td><td>الأسهم أو عصا يد التحكم للتنقل بين البطاقات والأزرار، و<kbd>Enter</kbd> أو <kbd>A</kbd> للاختيار</td></tr>
                 </tbody>
             </table>
-            <p class="hint"><svg class="ic"><use href="#i-gamepad"/></svg> على الجوال تظهر أزرار لمس للاتجاهات والإطلاق والركض أسفل الشاشة.</p>
+            <p class="hint"><svg class="ic"><use href="#i-gamepad"/></svg><span>على الجوال تظهر عصا لمس افتراضية (يساراً للحركة) وأزرار مُعلّمة للإطلاق والفتح والركض والسلاح يميناً أسفل الشاشة، ويمكن إظهارها أو إخفاؤها بزر يد التحكم في شريط اللعبة. يد التحكم الحقيقية ووضع التلفاز يعملان أيضاً على الحاسوب والجوال والتلفاز.</span></p>
         </div>
     </div>
 </div>
@@ -305,10 +432,13 @@
             <button type="button" class="btn btn-tool btn-close" data-close="about-modal" aria-label="إغلاق"><svg class="ic"><use href="#i-close"/></svg></button>
         </div>
         <div class="modal-body about-body">
-            <p>مشروع ويب لتشغيل ألعاب MS-DOS الكلاسيكية داخل المتصفح باستخدام DOSBox عبر WebAssembly (مكتبة <b>js-dos v8</b> المحمّلة محلياً في <code>lib/js-dos/</code>).</p>
+            <p><b>Hush-DOS</b> مشروع ويب لتشغيل ألعاب MS-DOS الكلاسيكية داخل المتصفح باستخدام DOSBox عبر WebAssembly (مكتبة <b>js-dos v8</b> المحمّلة محلياً في <code>lib/js-dos/</code>)، بواجهة بأسلوب Steam.</p>
             <ul>
                 <li><svg class="ic"><use href="#i-check"/></svg> DOOM II بملفات كلاسيكية أصلية + دعم WAD مخصص.</li>
-                <li><svg class="ic"><use href="#i-check"/></svg> حزم جاهزة: DOOM، Prince of Persia، Catacomb 3-D، Digger.</li>
+                <li><svg class="ic"><use href="#i-check"/></svg> حزم جاهزة: DOOM II، DOOM، Wolfenstein 3D، Heretic، Duke Nukem 3D، Quake، Prince of Persia، Catacomb 3-D، Digger.</li>
+                <li><svg class="ic"><use href="#i-check"/></svg> بطاقات GoldSrc تعريفية لـ Half-Life وCounter-Strike مع بدائل DOS قابلة للتشغيل (لأن محرك GoldSrc ويندوز أصلي لا يعمل في DOSBox).</li>
+                <li><svg class="ic"><use href="#i-check"/></svg> تحكم كامل: لوحة مفاتيح + عصا لمس افتراضية + يد تحكم حقيقية + وضع تلفاز بالأسهم والكنترولر.</li>
+                <li><svg class="ic"><use href="#i-check"/></svg> تصميما Steam حديث وكلاسيكي (2003) مع زر تبديل فوري وحفظ اختيارك.</li>
                 <li><svg class="ic"><use href="#i-check"/></svg> تشغيل حزم <code>.jsdos</code> وملفات DOS خام من جهازك.</li>
                 <li><svg class="ic"><use href="#i-check"/></svg> كل الأزرار تعمل: إيقاف، صوت، ملء شاشة، إعادة تشغيل، خروج، وإلغاء تحميل.</li>
             </ul>

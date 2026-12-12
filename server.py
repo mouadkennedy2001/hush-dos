@@ -44,7 +44,7 @@ def main() -> int:
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
 
     url = f"http://localhost:{port}/"
-    print("Doom II Web — الخادم المحلي يعمل")
+    print("Hush-DOS — الخادم المحلي يعمل")
     print(f"   افتح في المتصفح: {url}")
     print("   لإيقاف الخادم: Ctrl+C")
 

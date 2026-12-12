@@ -3,7 +3,7 @@ chcp 65001 >nul
 set PYTHONIOENCODING=utf-8
 cd /d "%~dp0"
 echo ========================================
-echo   Doom II Web - تشغيل الخادم المحلي
+echo   Hush-DOS - تشغيل الخادم المحلي
 echo ========================================
 echo.
 where python >nul 2>nul

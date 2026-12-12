@@ -383,3 +383,232 @@ body .toast.error { border-color: rgba(239, 68, 68, 0.7); }
     .gstat { min-width: 60px; }
     body .modal { padding: 0.6rem; }
 }
+
+/* ========================================
+   Hush-DOS — ثيمات Steam + إقلاع DOS + تحكم لمس/تلفاز
+   ======================================== */
+
+/* لوحة Steam الحديثة */
+:root {
+    --blood: #5c8d0d;
+    --blood-dark: #3f6410;
+    --fire: #66c0f4;
+    --fire-soft: #8ed4ff;
+    --gold: #75b022;
+    --bg: #171a21;
+    --panel: #1b2838;
+    --panel-2: #2a475e;
+    --line: rgba(102, 192, 244, 0.24);
+    --text: #c7d5e0;
+    --text-dim: #9aa3ad;
+    --success: #a4d007;
+    --danger: #e06c67;
+    --radius: 5px;
+    --shadow: 0 14px 44px rgba(0, 0, 0, 0.55);
+}
+body {
+    background:
+        radial-gradient(1100px 520px at 50% -10%, rgba(102, 192, 244, 0.13), transparent 60%),
+        radial-gradient(900px 480px at 85% 115%, rgba(39, 78, 120, 0.28), transparent 60%),
+        var(--bg);
+}
+body .btn-primary {
+    background: linear-gradient(180deg, #75b022, #5c8d0d);
+    border-color: rgba(190, 238, 17, 0.35); color: #fff;
+    box-shadow: 0 8px 22px rgba(92, 141, 13, 0.35);
+}
+body .btn-primary:hover { background: linear-gradient(180deg, #86c42a, #679e10); }
+body .btn-secondary { background: rgba(102, 192, 244, 0.1); }
+.hero-title {
+    background: linear-gradient(180deg, #ffffff 5%, #c7d5e0 55%, #66c0f4 95%);
+    -webkit-background-clip: text; background-clip: text;
+    filter: drop-shadow(0 6px 22px rgba(102, 192, 244, 0.25));
+}
+.brand-text b { color: var(--gold); }
+.mini-card:hover { border-color: rgba(102, 192, 244, 0.6); }
+
+/* الشريط العلوي بأسلوب Steam */
+.topbar {
+    max-width: none; width: 100%;
+    background: linear-gradient(180deg, rgba(23, 26, 33, 0.96), rgba(23, 26, 33, 0.72));
+    border-bottom: 1px solid rgba(102, 192, 244, 0.18);
+    backdrop-filter: blur(6px);
+}
+
+/* تخطيط المتجر: شريط جانبي + محتوى */
+.splash-layout {
+    display: flex; align-items: flex-start; gap: 1rem;
+    width: 100%; max-width: 1240px; margin: 0 auto; padding: 0 1rem;
+}
+.splash-main { flex: 1; min-width: 0; width: 100%; }
+.splash-main .hero { max-width: none; padding-top: 1.2rem; }
+.splash-main .featured { max-width: none; padding: 0; margin-top: 1.6rem; }
+.lib-sidebar {
+    flex: 0 0 272px; width: 272px; position: sticky; top: 0.85rem;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 0.95rem 0.85rem; box-shadow: var(--shadow);
+}
+.side-title { display: flex; align-items: center; gap: 0.5rem; font-size: 1.05rem; margin-bottom: 0.7rem; }
+.side-title .ic { color: var(--fire); }
+.side-search {
+    display: flex; align-items: center; gap: 0.45rem;
+    background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px; padding: 0.45rem 0.6rem; margin-bottom: 0.75rem;
+}
+.side-search .ic { color: var(--text-dim); }
+.side-search input {
+    flex: 1; min-width: 0; background: transparent; border: 0; outline: none;
+    color: var(--text); font-size: 0.92rem;
+}
+.side-search input::placeholder { color: var(--text-dim); }
+.side-list { list-style: none; display: flex; flex-direction: column; gap: 0.22rem; }
+.side-list li.is-hidden { display: none; }
+.side-game {
+    width: 100%; display: flex; align-items: center; gap: 0.55rem;
+    background: transparent; border: 1px solid transparent; border-radius: 8px;
+    color: var(--text-dim); padding: 0.55rem 0.65rem; font-size: 0.95rem; font-weight: 600;
+    text-align: start; transition: background 0.14s ease, color 0.14s ease;
+}
+.side-game:hover, .side-game:focus-visible { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+.side-game .ic { color: var(--fire-soft); }
+.side-year, .side-badge { margin-inline-start: auto; font-size: 0.72rem; font-weight: 700; opacity: 0.85; }
+.side-year { direction: ltr; unicode-bidi: embed; }
+.side-badge {
+    color: #0e1408; background: var(--gold); border-radius: 999px; padding: 0.08rem 0.5rem;
+}
+.side-note { color: var(--text-dim); font-size: 0.78rem; line-height: 1.7; margin-top: 0.8rem; }
+
+/* شاشة إقلاع MS-DOS */
+#boot-screen {
+    position: fixed; inset: 0; z-index: 120; background: #000;
+    display: flex; align-items: flex-start; justify-content: center;
+    padding: 6vh 1rem 2rem; transition: opacity 0.45s ease, visibility 0.45s ease;
+}
+#boot-screen.boot-done { opacity: 0; visibility: hidden; pointer-events: none; }
+.boot-inner { width: min(740px, 94vw); direction: ltr; text-align: left; }
+#boot-text {
+    font-family: "Consolas", "Lucida Console", monospace;
+    color: #c9c9c9; font-size: clamp(0.78rem, 2.3vw, 1rem); line-height: 1.6;
+    white-space: pre-wrap; word-break: break-word; min-height: 19em; text-align: left;
+}
+#boot-text .boot-ok { color: #8dca5a; }
+#boot-text .boot-hdr { color: #ffffff; font-weight: 700; }
+.boot-skip {
+    display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 1.1rem;
+    direction: rtl; background: #101408; color: #9fd356;
+    border: 1px solid #47543a; border-radius: 6px; padding: 0.55rem 1rem;
+    font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.boot-skip:hover { background: #1a240d; color: #c2ee8a; }
+
+/* الوضع الكلاسيكي — Steam 2003 */
+body.theme-classic {
+    --blood: #6f9a3d; --blood-dark: #49672a;
+    --fire: #9dc862; --fire-soft: #b7dd8a; --gold: #d7e8b0;
+    --bg: #454f45; --panel: #59655a; --panel-2: #6c796c;
+    --line: #2c332c; --text: #eef4e4; --text-dim: #c6d4bc;
+    --radius: 3px;
+    font-family: Tahoma, Verdana, sans-serif;
+    background: #454f45;
+}
+body.theme-classic .bg-animation { display: none; }
+body.theme-classic .btn {
+    border-radius: 2px; border-width: 2px;
+    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35), inset -1px -1px 0 rgba(0, 0, 0, 0.4);
+}
+body.theme-classic .btn-primary {
+    background: linear-gradient(180deg, #a5cf6e, #6f9a3d);
+    border-color: #e2f2bd; color: #12220a;
+}
+body.theme-classic .btn-primary:hover { background: linear-gradient(180deg, #b8dd8c, #81ad4c); }
+body.theme-classic .hero-title {
+    background: none; -webkit-background-clip: initial; background-clip: initial;
+    color: #eef7d8; -webkit-text-fill-color: #eef7d8; filter: none;
+    font-family: Tahoma, Verdana, sans-serif; letter-spacing: 0.01em;
+}
+body.theme-classic .topbar { background: #394233; border-bottom: 2px solid #232a20; }
+body.theme-classic .mini-card, body.theme-classic .game-card,
+body.theme-classic .upload-card, body.theme-classic .lib-sidebar,
+body.theme-classic .modal-box {
+    border-radius: 3px; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.35);
+}
+body.theme-classic .side-game:hover { background: rgba(157, 200, 98, 0.18); }
+
+/* شريط تلميحات الحاسوب داخل شاشة اللعبة */
+.pc-hints {
+    display: flex; gap: 0.4rem 1.1rem; flex-wrap: wrap; justify-content: center;
+    padding: 0.38rem 0.8rem; background: #0d1218; color: var(--text-dim);
+    font-size: 0.8rem; border-top: 1px solid var(--line); z-index: 6;
+}
+body.theme-classic .pc-hints { background: #394233; }
+body.hints-off .pc-hints { display: none; }
+
+/* عصا اللمس الافتراضية (اتجاه فيزيائي ثابت: العصا يساراً والأزرار يميناً) */
+.mobile-controls { direction: ltr; }
+.touch-joystick {
+    width: 8.6rem; height: 8.6rem; flex: 0 0 auto; margin-inline-start: 0.4rem;
+    border-radius: 50%; position: relative; touch-action: none;
+    border: 2px solid rgba(255, 255, 255, 0.4);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.5) 72%);
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.6);
+}
+.touch-joystick::after {
+    content: ""; position: absolute; inset: 50% auto auto 50%;
+    width: 2rem; height: 2rem; transform: translate(-50%, -50%);
+    border-radius: 50%; border: 1px dashed rgba(255, 255, 255, 0.3);
+}
+.joystick-knob {
+    width: 3.7rem; height: 3.7rem; border-radius: 50%; position: absolute;
+    left: 50%; top: 50%; transform: translate(-50%, -50%);
+    background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.5), rgba(20, 26, 33, 0.92) 70%);
+    border: 2px solid rgba(255, 255, 255, 0.55); pointer-events: none;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+}
+.touch-btn {
+    width: 4.05rem; height: 4.05rem; flex-direction: column; gap: 0.15rem;
+    border-radius: 50%; font-size: 1.25rem;
+}
+.touch-btn-label { font-size: 0.66rem; font-weight: 800; line-height: 1; direction: rtl; }
+.touch-actions { direction: rtl; }
+body.touch-forced .mobile-controls { display: flex !important; }
+body.touch-off .mobile-controls { display: none !important; }
+
+/* بطاقات GoldSrc التعريفية */
+.game-card-info { border-style: dashed; }
+.goldsrc-note { margin: 0 0 0.9rem; }
+
+/* وضع التلفاز: خط أكبر + تركيز مرئي قوي + شريط إرشاد */
+body.tv-mode { font-size: 19px; }
+body.tv-mode .btn, body.tv-mode .mini-card, body.tv-mode .side-game,
+body.tv-mode .game-card .btn, body.tv-mode .touch-btn {
+    outline: none;
+}
+body.tv-mode :focus-visible, body.tv-mode .is-tv-focus {
+    outline: 4px solid var(--gold) !important; outline-offset: 3px;
+    box-shadow: 0 0 0 8px rgba(0, 0, 0, 0.55), 0 0 26px rgba(117, 176, 34, 0.55) !important;
+}
+body.tv-mode #btn-tv { background: rgba(117, 176, 34, 0.25); border-color: var(--gold); color: var(--text); }
+body.theme-classic.tv-mode #btn-tv { background: rgba(157, 200, 98, 0.3); }
+#tv-hint { display: none; }
+body.tv-mode #tv-hint {
+    display: block; position: fixed; inset-inline: 0; bottom: 1rem; margin-inline: auto;
+    width: max-content; max-width: 94vw; z-index: 90; text-align: center;
+    background: rgba(10, 14, 18, 0.92); border: 1px solid var(--gold); color: var(--text);
+    padding: 0.7rem 1.4rem; border-radius: 999px; font-size: 1.02rem; font-weight: 600;
+    box-shadow: var(--shadow); pointer-events: none;
+}
+
+/* الشريط الجانبي على الشاشات الضيقة */
+@media (max-width: 920px) {
+    .splash-layout { flex-direction: column; }
+    .lib-sidebar { width: 100%; flex: none; position: static; }
+    .side-list { flex-direction: row; flex-wrap: wrap; }
+    .side-list li { flex: 1 1 auto; }
+    .side-game { width: auto; }
+    .side-note { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .bg-animation span, .loader-flame { animation: none; }
+    .btn, .mini-card { transition: none; }
+}
