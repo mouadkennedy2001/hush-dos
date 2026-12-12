@@ -1004,12 +1004,18 @@ function analyzeGoldsrcPaths(normalizedPaths, mode) {
     }
     const hasLiblist = gameDir ? lower.some((p) => p === gameDir + '/liblist.gam') : false;
     const hasMaps = gameDir ? lower.some((p) => p.startsWith(gameDir + '/maps/') && p.endsWith('.bsp')) : false;
+    // gfx.wad موجود عادة في مجلد valve المصاحب؛ غيابه يسبب خطأ المحرك
+    // "Host_InitCommon: couldn't load gfx.wad" ما لم يُولّد له بديل أساسي
+    const hasGfxWad = lower.some((p) => p.endsWith('/gfx.wad') || p === 'gfx.wad');
+    const hasValve = lower.some((p) => p.startsWith('valve/'));
     return {
         valid: !!gameDir && countInDir > 0,
         gameDir: gameDir || (mode === 'cs' ? 'cstrike' : 'valve'),
         countInDir,
         hasLiblist,
         hasMaps,
+        hasGfxWad,
+        hasValve,
     };
 }
 function updateGoldsrcUI(mode) {
@@ -1024,6 +1030,13 @@ function updateGoldsrcUI(mode) {
             info.hidden = false;
             const notes = [];
             if (!st.hasLiblist) notes.push('بدون liblist.gam (وضع Demo/Uplink)');
+            if (!st.hasGfxWad) {
+                notes.push(mode === 'cs' && !st.hasValve
+                    ? 'بدون مجلد valve المصاحب وgfx.wad — سيُولّد بديل أساسي تلقائياً (الأفضل: المجلد الحاوي على cstrike و valve معاً)'
+                    : 'بدون gfx.wad — سيُولّد بديل أساسي تلقائياً عند التشغيل');
+            } else if (mode === 'cs' && !st.hasValve) {
+                notes.push('بدون مجلد valve المصاحب (يُفضّل اختيار المجلد الحاوي على cstrike و valve معاً)');
+            }
             infoText.textContent =
                 `تم اكتشاف ${st.gameDir}/ — ${st.count} ملف (${formatMB(st.size)})` +
                 (notes.length ? ' — ' + notes.join('، ') : '');
@@ -1049,6 +1062,8 @@ function setGoldsrcFromFolder(mode, fileList) {
     st.size = files.reduce((s, f) => s + (f.size || 0), 0);
     st.hasLiblist = a.hasLiblist;
     st.hasMaps = a.hasMaps;
+    st.hasGfxWad = a.hasGfxWad;
+    st.hasValve = a.hasValve;
     const label = $id(prefix + '-folder-label');
     if (label) label.textContent = `تم اختيار ${files.length} ملف`;
     const zipLabel = $id(prefix + '-zip-label');
@@ -1082,6 +1097,8 @@ async function setGoldsrcFromZip(mode, zipFile) {
         st.size = zipFile.size;
         st.hasLiblist = a.hasLiblist;
         st.hasMaps = a.hasMaps;
+        st.hasGfxWad = a.hasGfxWad;
+        st.hasValve = a.hasValve;
         if (label) label.textContent = `${zipFile.name} (${formatMB(zipFile.size)})`;
         updateGoldsrcUI(mode);
         if (a.valid) {

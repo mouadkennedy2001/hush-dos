@@ -110,6 +110,71 @@ function writeEntry(FS, relPath, data) {
     FS.writeFile(path, data);
 }
 
+/* ================= بديل gfx.wad الأساسي =================
+ * محرك Xash يتحقق في Host_InitCommon من وجود اللمب "gfx/conchars"
+ * (داخل gfx.wad في مجلد valve) ويتوقف فوراً عند غيابه:
+ *   "Host_InitCommon: couldn't load gfx.wad"
+ * يحدث ذلك عندما يُرفع مجلد cstrike وحده لـ CS (بدون مجلد valve المصاحب
+ * الذي يحتوي gfx.wad) أو عندما تكون نسخة HL ناقصة الملف.
+ * عند غياب gfx.wad من ملفات المستخدم نولّد هنا WAD3 صالحاً بلمبات
+ * أسماء قياسية (CONCHARS/LAMBDA/...) بصور QPIC شفافة فارغة، فتمرّ
+ * بوابة المحرك وتعمل القوائم (خطوط TTF من extras.pk3) واللعب؛
+ * اللمبات الأصلية — إن وُجدت — لا تُستبدل أبداً.
+ */
+function makeQpicLumpData(size) {
+    const pixels = size * size;
+    const data = new Uint8Array(8 + pixels + 4 + 768);
+    const view = new DataView(data.buffer);
+    view.setInt32(0, size, true);            // width
+    view.setInt32(4, size, true);            // height
+    data.fill(255, 8, 8 + pixels);           // فهرس 255 شفاف في صور GoldSrc
+    view.setInt32(8 + pixels, 256, true);    // عدد ألوان اللوحة
+    const palBase = 8 + pixels + 4;
+    for (let i = 0; i < 256; i++) {
+        const c = i === 255 ? [255, 0, 255] : [i, i, i];
+        data[palBase + i * 3] = c[0];
+        data[palBase + i * 3 + 1] = c[1];
+        data[palBase + i * 3 + 2] = c[2];
+    }
+    return data;
+}
+
+/** بناء ملف WAD3 صالح باللمبات القياسية لملف gfx.wad (بدون أي محتوى أصلي) */
+export function buildMinimalGfxWad() {
+    const lumps = [
+        { name: 'CONCHARS', size: 128, type: 0x42 },
+        { name: 'LAMBDA', size: 128, type: 0x42 },
+        { name: 'LAMBDA64', size: 64, type: 0x42 },
+        { name: 'LAMBDA32', size: 32, type: 0x42 },
+        { name: 'PAUSED', size: 64, type: 0x42 },
+        { name: 'BACKTILE', size: 64, type: 0x42 },
+    ];
+    const datas = lumps.map((l) => makeQpicLumpData(l.size));
+    const headerSize = 12;
+    const totalLumpBytes = datas.reduce((s, d) => s + d.length, 0);
+    const infoOffset = headerSize + totalLumpBytes;
+    const wad = new Uint8Array(infoOffset + lumps.length * 32);
+    const view = new DataView(wad.buffer);
+    wad.set([0x57, 0x41, 0x44, 0x33], 0); // WAD3
+    view.setInt32(4, lumps.length, true);
+    view.setInt32(8, infoOffset, true);
+    let pos = headerSize;
+    lumps.forEach((lump, i) => {
+        const data = datas[i];
+        wad.set(data, pos);
+        const info = infoOffset + i * 32;
+        view.setInt32(info, pos, true);          // filepos
+        view.setInt32(info + 4, data.length, true); // disksize
+        view.setInt32(info + 8, data.length, true); // size
+        wad[info + 12] = lump.type;
+        wad[info + 13] = 0;                      // compression
+        // 14..15 محشو صفري
+        for (let c = 0; c < lump.name.length; c++) wad[info + 16 + c] = lump.name.charCodeAt(c);
+        pos += data.length;
+    });
+    return wad;
+}
+
 /**
  * بدء محرك Xash3D مع ملفات المستخدم.
  * @param {object} opts
@@ -163,6 +228,12 @@ export async function startXash(opts) {
 
     FS.mkdirTree(RO_DIR);
 
+    // هل وُجد gfx.wad ضمن ملفات المستخدم؟ (إن غاب سنولّد بديلاً أساسياً قبل بدء المحرك)
+    let hasGfxWad = false;
+    const noteGfxWad = (relPath) => {
+        if (/(^|\/)gfx\.wad$/i.test(String(relPath || ''))) hasGfxWad = true;
+    };
+
     if (zipFile) {
         if (typeof window.JSZip === 'undefined') {
             throw new Error('مكتبة فك الضغط (JSZip) غير محمّلة');
@@ -175,6 +246,7 @@ export async function startXash(opts) {
         for (const e of entries) {
             const rel = normalizeGoldsrcPath(e.path);
             if (!rel) continue;
+            noteGfxWad(rel);
             const data = await e.entry.async('uint8array');
             writeEntry(FS, rel, data);
             done++;
@@ -188,6 +260,7 @@ export async function startXash(opts) {
         for (const f of files) {
             const rel = normalizeGoldsrcPath(f.path || f.file?.name || '');
             if (!rel) { done++; continue; }
+            noteGfxWad(rel);
             const blob = f.file || f;
             const data = new Uint8Array(await blob.arrayBuffer());
             writeEntry(FS, rel, data);
@@ -198,6 +271,26 @@ export async function startXash(opts) {
         }
     } else {
         throw new Error('لم يتم اختيار ملفات لعبة GoldSrc');
+    }
+
+    // إصلاح "Host_InitCommon: couldn't load gfx.wad":
+    // إن لم يوجد gfx.wad في ملفات المستخدم (مثل رفع cstrike وحده بدون valve)
+    // نكتب بديلاً أساسياً صالحاً في مجلد اللعبة ومجلد valve قبل بدء المحرك.
+    if (!hasGfxWad) {
+        progress(80, 'ملف gfx.wad مفقود — إنشاء بديل أساسي لبدء المحرك...');
+        try {
+            const minimalWad = buildMinimalGfxWad();
+            const dirs = [];
+            const gameLower = (gameDir || (mode === 'cs' ? 'cstrike' : 'valve')).toLowerCase();
+            if (gameLower) dirs.push(gameLower);
+            if (!dirs.includes('valve')) dirs.push('valve');
+            for (const dir of dirs) {
+                writeEntry(FS, dir + '/gfx.wad', minimalWad);
+            }
+            console.log('[Xash] تم توليد gfx.wad أساسي في:', dirs.join(', '));
+        } catch (e) {
+            console.warn('[Xash] تعذّر توليد gfx.wad الأساسي:', e?.message || e);
+        }
     }
 
     progress(82, 'تحميل ملفات المحرك المساعدة (extras.pk3)...');
