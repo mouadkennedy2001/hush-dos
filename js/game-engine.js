@@ -113,6 +113,8 @@ class DoomEngine {
         /** ملف WAD مرفوع من المستخدم (إن وُجد)، وإلا يُستخدم assets/doom2.wad */
         this.wadFile = null;
         this.fps = 60;
+        /** وضع الفريمات المستهدف: '30' | '60' | 'unlimited' (الافتراضي 60) */
+        this.fpsMode = '60';
         this.currentTitle = '';
         this._sessionSeq = 0;
         this._currentSessionSeq = 0;
@@ -330,6 +332,66 @@ class DoomEngine {
         if (!this.container) throw new Error('عنصر الحاوية #dos-container غير موجود في الصفحة');
     }
 
+    /* ================= وضع الفريمات ================= */
+
+    /** ضبط وضع الفريمات المستهدف: '30' أو '60' أو 'unlimited' */
+    setFpsMode(mode) {
+        const m = String(mode || '60');
+        this.fpsMode = (m === '30' || m === 'unlimited') ? m : '60';
+        return this.fpsMode;
+    }
+
+    /**
+     * تطبيق وضع الفريمات على نص إعداد DOSBox:
+     *  - '30': frameskip=1 (رسم إطار من كل إطارين) للحصول على ~30 إطاراً مستقراً
+     *  - '60': frameskip=0 مع الحفاظ على cycles الإعداد الأصلي
+     *  - 'unlimited': frameskip=0 + cycles=max لأقصى سرعة
+     */
+    _applyFpsToConf(conf) {
+        const text = String(conf || '');
+        if (!text.trim()) return text;
+        const mode = this.fpsMode;
+        const frameskip = mode === '30' ? '1' : '0';
+        const cycles = mode === 'unlimited' ? 'max' : null;
+
+        let section = '';
+        let hasFrameskip = false;
+        let hasCycles = false;
+        const out = [];
+        for (const line of text.split(/\r?\n/)) {
+            const sm = line.match(/^\s*\[([^\]]+)\]\s*$/);
+            if (sm) section = sm[1].trim().toLowerCase();
+            const km = line.match(/^\s*([A-Za-z0-9_]+)\s*=/);
+            const key = km ? km[1].toLowerCase() : '';
+            if (section === 'render' && key === 'frameskip') {
+                out.push('frameskip=' + frameskip);
+                hasFrameskip = true;
+                continue;
+            }
+            if (cycles && section === 'cpu' && key === 'cycles') {
+                out.push('cycles=' + cycles);
+                hasCycles = true;
+                continue;
+            }
+            out.push(line);
+        }
+
+        let result = out.join('\n');
+        const insertIntoSection = (sec, kv) => {
+            const re = new RegExp('^\\[' + sec + '\\]\\s*$', 'mi');
+            if (re.test(result)) {
+                result = result.replace(re, (m) => m + '\n' + kv);
+            } else if (/^\[autoexec\]/mi.test(result)) {
+                result = result.replace(/^\[autoexec\]/mi, '[' + sec + ']\n' + kv + '\n[autoexec]');
+            } else {
+                result += '\n[' + sec + ']\n' + kv + '\n';
+            }
+        };
+        if (!hasFrameskip) insertIntoSection('render', 'frameskip=' + frameskip);
+        if (cycles && !hasCycles) insertIntoSection('cpu', 'cycles=' + cycles);
+        return result;
+    }
+
     /** تشغيل DOOM II الكلاسيكية من الملفات المحلية (مع دعم WAD مرفوع) */
     async startGame() {
         if (this.isRunning) return;
@@ -365,7 +427,10 @@ class DoomEngine {
         ];
         if (cfgBytes) initFs.push({ path: 'DEFAULT.CFG', contents: cfgBytes });
 
-        return this._startPlayer({ dosboxConf, initFs }, 'DOOM II');
+        return this._startPlayer(
+            { dosboxConf: this._applyFpsToConf(dosboxConf), initFs },
+            'DOOM II'
+        );
     }
 
     /**
@@ -381,7 +446,67 @@ class DoomEngine {
         this._assertDosReady();
         this.updateStatus(`تحميل حزمة اللعبة${title ? ' (' + title + ')' : ''}...`);
         this.updateProgress(10);
+
+        // إعادة بناء الحزمة محلياً بـ JSZip لتطبيق وضع الفريمات على dosbox.conf
+        // مع الحفاظ على المجلدات الفرعية (مثل ID1/ في Quake).
+        // عند أي فشل نرجع للتشغيل المباشر عبر js-dos نفسه (url).
+        if (typeof window.JSZip !== 'undefined') {
+            try {
+                const rebuilt = await this._rebuildBundleWithFps(url);
+                if (rebuilt) return this._startPlayer(rebuilt, title || 'لعبة DOS');
+            } catch (error) {
+                if (error?.aborted || error?.name === 'AbortError') throw error;
+                console.warn(' تعذّر إعادة بناء الحزمة محلياً، سيتم التشغيل المباشر:', error?.message || error);
+                this.updateStatus('تعذّر تعديل إعدادات الحزمة — تشغيل مباشر...');
+            }
+        }
         return this._startPlayer({ url }, title || 'لعبة DOS');
+    }
+
+    /** فك حزمة .jsdos وتطبيق وضع الفريمات؛ يُرجع {dosboxConf, initFs} أو null عند التعذر */
+    async _rebuildBundleWithFps(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`تعذّر تحميل حزمة اللعبة (${response.status})`);
+        const buffer = await response.arrayBuffer();
+        if (this._aborted) throw this._makeAbortError();
+
+        this.updateStatus('فك حزمة اللعبة لتطبيق إعدادات الفريمات...');
+        this.updateProgress(14);
+        const zip = await window.JSZip.loadAsync(buffer);
+        if (this._aborted) throw this._makeAbortError();
+
+        const entries = [];
+        zip.forEach((path, entry) => {
+            if (!entry.dir) entries.push({ path, entry });
+        });
+        const isConf = (p) => /(^|\/)dosbox\.conf$/i.test(p);
+        const confEntry =
+            entries.find((e) => /^\.jsdos\/dosbox\.conf$/i.test(e.path)) ||
+            entries.find((e) => isConf(e.path)) ||
+            null;
+        if (!confEntry) return null;
+
+        const confText = await confEntry.entry.async('string');
+        if (this._aborted) throw this._makeAbortError();
+        if (!confText || !confText.trim()) return null;
+
+        const initFs = [];
+        let done = 0;
+        for (const e of entries) {
+            const rel = e.path.replace(/^\.\//, '');
+            // نتخطى ملفات الإعداد والبيانات الوصفية — الإعداد يُمرّر منفصلاً بعد التعديل
+            if (/^\.jsdos\//i.test(rel) || isConf(rel)) continue;
+            const contents = await e.entry.async('uint8array');
+            initFs.push({ path: rel, contents });
+            done++;
+            if (done % 8 === 0) {
+                const ratio = entries.length ? done / entries.length : 1;
+                this.updateProgress(Math.round(14 + ratio * 26));
+                if (this._aborted) throw this._makeAbortError();
+            }
+        }
+        if (!initFs.length) return null;
+        return { dosboxConf: this._applyFpsToConf(confText), initFs };
     }
 
     /**
@@ -438,8 +563,12 @@ class DoomEngine {
         ].join('\n');
 
         const gameTitle = title || exeBase;
+        // نخزن الإعداد الخام ونطبّق وضع الفريمات عند كل تشغيل (لتعمل إعادة التشغيل بالوضع الحالي)
         this._lastStart = { type: 'files', dosboxConf, initFs, exeName: exeBase, title: gameTitle };
-        return this._startPlayer({ dosboxConf, initFs }, gameTitle);
+        return this._startPlayer(
+            { dosboxConf: this._applyFpsToConf(dosboxConf), initFs },
+            gameTitle
+        );
     }
 
     /** إلغاء عملية تحميل/بدء جارية (زر الإلغاء في شاشة التحميل) */
@@ -663,7 +792,10 @@ class DoomEngine {
         if (!last) return this.startGame();
         if (last.type === 'bundle') return this.startBundle(last.url, last.title);
         if (last.type === 'files') {
-            return this._startPlayer({ dosboxConf: last.dosboxConf, initFs: last.initFs }, last.title);
+            return this._startPlayer(
+                { dosboxConf: this._applyFpsToConf(last.dosboxConf), initFs: last.initFs },
+                last.title
+            );
         }
         return this.startGame();
     }

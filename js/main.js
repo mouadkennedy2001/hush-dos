@@ -15,6 +15,68 @@ let uploadedFiles = [];
 let _starting = false;
 let _suppressExitCallback = false;
 
+/* ================= حالة وضع GoldSrc (Xash3D) ================= */
+let xashActive = null;      // كائن Xash3D الجاري تشغيله (إن وُجد)
+let xashMode = null;        // 'hl' | 'cs'
+let xashIsPaused = false;
+let _xashLoading = false;
+let _xashFpsTimer = null;
+let _xashFrameCount = 0;
+let _xashLastTs = 0;
+/** حالة أوامر الضغط المستمر في Xash (مفاتيح أسماء -> bool) */
+const xashHoldState = {};
+const goldsrcState = {
+    hl: { files: null, zip: null, gameDir: 'valve', valid: false, count: 0, size: 0 },
+    cs: { files: null, zip: null, gameDir: 'cstrike', valid: false, count: 0, size: 0 },
+};
+const GOLDSRC_MARKERS = ['valve', 'cstrike', 'bshift', 'opfor'];
+
+function xashCmd(cmd) {
+    try { xashActive?.Cmd_ExecuteString?.(cmd); } catch (e) { /* تجاهل */ }
+}
+function xashPulse(cmd, ms = 90) {
+    if (!xashActive) return;
+    xashCmd(cmd);
+    setTimeout(() => { if (cmd.startsWith('+')) xashCmd('-' + cmd.slice(1)); }, ms);
+}
+function setXashHold(name, cmd, on) {
+    if (xashHoldState[name] === on) return;
+    xashHoldState[name] = on;
+    if (!xashActive) return;
+    xashCmd(on ? cmd : '-' + cmd.slice(1));
+}
+/** تحويل أكواد مفاتيح DOS إلى أوامر GoldSrc (للأزرار اللمسية ويد التحكم) */
+function xashKeyAction(code, on) {
+    if (!xashActive) return false;
+    if (code === 341) { setXashHold('fire', '+attack', on); return true; }   // Ctrl -> إطلاق
+    if (code === 32) { setXashHold('open', '+use', on); return true; }        // Space -> تفاعل
+    if (code === 340) { setXashHold('run', '+speed', on); return true; }     // Shift -> ركض/سرعة
+    if (code === 256 && on) { xashCmd('escape'); return true; }               // Esc -> قائمة
+    if (code === 257 && on) { xashCmd('escape'); return true; }               // Enter -> قائمة/تأكيد
+    return true; // في وضع Xash نتجاهل بقية أكواد DOS بدل تسريبها للمحرك الخاطئ
+}
+function startXashFpsMonitor() {
+    stopXashFpsMonitor();
+    _xashFrameCount = 0;
+    _xashLastTs = performance.now();
+    const tick = (ts) => {
+        if (!xashActive) return;
+        _xashFrameCount++;
+        if (ts - _xashLastTs >= 1000) {
+            const fpsEl = $id('stat-fps');
+            if (fpsEl) fpsEl.textContent = String(_xashFrameCount);
+            _xashFrameCount = 0;
+            _xashLastTs = ts;
+        }
+        _xashFpsTimer = requestAnimationFrame(tick);
+    };
+    _xashFpsTimer = requestAnimationFrame(tick);
+}
+function stopXashFpsMonitor() {
+    if (_xashFpsTimer) cancelAnimationFrame(_xashFpsTimer);
+    _xashFpsTimer = null;
+}
+
 const $id = (id) => document.getElementById(id);
 function bindHandler(id, event, handler) {
     const el = typeof id === 'string' ? $id(id) : id;
@@ -68,6 +130,7 @@ function syncGameUI(statusText) {
 }
 
 async function engineExit() {
+    resetVirtualControls();
     _suppressExitCallback = true;
     try {
         await engine.exit();
@@ -129,6 +192,14 @@ function startUploadedFiles(files, exeName, title) {
 }
 /* ================= معالجات الأزرار ================= */
 function handlePause() {
+    if (xashActive) {
+        xashIsPaused = !xashIsPaused;
+        engine.isPaused = xashIsPaused;
+        xashCmd(xashIsPaused ? 'setpause 1' : 'setpause 0');
+        syncGameUI(xashIsPaused ? 'متوقفة مؤقتاً' : 'تعمل الآن');
+        toast(xashIsPaused ? 'تم الإيقاف مؤقتاً' : 'تم الاستئناف');
+        return;
+    }
     if (!engine.isRunning) { toast('اللعبة غير تعمل الآن'); return; }
     const paused = engine.togglePause();
     syncGameUI(paused ? 'متوقفة مؤقتاً' : 'تعمل الآن');
@@ -136,6 +207,13 @@ function handlePause() {
 }
 
 function handleSound() {
+    if (xashActive) {
+        engine.soundEnabled = !engine.soundEnabled;
+        xashCmd('volume ' + (engine.soundEnabled ? '0.5' : '0'));
+        syncGameUI();
+        toast(engine.soundEnabled ? 'الصوت يعمل' : 'تم كتم الصوت');
+        return;
+    }
     const enabled = engine.toggleSound();
     syncGameUI();
     toast(enabled ? 'الصوت يعمل' : 'تم كتم الصوت');
@@ -147,6 +225,13 @@ function handleFullscreen() {
 }
 
 async function handleRestart() {
+    if (xashActive) {
+        // محرك Xash لا يُعاد تشغيله داخل نفس الصفحة بأمان؛ إعادة التحميل هي الطريقة الموثوقة
+        if (confirm('إعادة تشغيل لعبة GoldSrc تتطلب إعادة تحميل الصفحة (ستحتاج إعادة اختيار مجلد اللعبة). متابعة؟')) {
+            location.reload();
+        }
+        return;
+    }
     if (_starting) return;
     const title = engine.currentTitle || 'DOOM II';
     await playWithLoader(title, async () => {
@@ -157,6 +242,15 @@ async function handleRestart() {
 }
 
 async function handleExit() {
+    if (xashActive || _xashLoading) {
+        if (!confirm('هل تريد الخروج من لعبة GoldSrc والعودة إلى القائمة؟ سيُعاد تحميل الصفحة.')) return;
+        if (document.fullscreenElement) {
+            try { await document.exitFullscreen(); } catch (e) { /* تجاهل */ }
+        }
+        try { xashActive?.Sys_Quit?.(); } catch (e) { /* تجاهل */ }
+        setTimeout(() => location.reload(), 150);
+        return;
+    }
     if (!engine.isRunning && !engine.props && !_starting) {
         showScreen('splash-screen');
         return;
@@ -172,6 +266,14 @@ async function handleExit() {
 }
 
 function handleCancelLoad() {
+    if (_xashLoading || xashActive) {
+        // إلغاء تحميل Xash أثناء الكتابة في الذاكرة لا يمكن التراجع عنه بأمان — إعادة تحميل
+        showLoading(false);
+        syncGameUI('جاهز');
+        toast('تم إلغاء التحميل — إعادة تحميل الصفحة...');
+        setTimeout(() => location.reload(), 350);
+        return;
+    }
     engine.abortStart();
     showLoading(false);
     syncGameUI('جاهز');
@@ -284,8 +386,16 @@ function setupMobileControls() {
     document.querySelectorAll('[data-key-code]').forEach((btn) => {
         const keyCode = Number.parseInt(btn.dataset.keyCode, 10);
         if (!Number.isFinite(keyCode)) return;
-        const press = (e) => { e.preventDefault(); engine.sendKeyEvent(keyCode, true); };
-        const release = (e) => { e.preventDefault(); engine.sendKeyEvent(keyCode, false); };
+        const press = (e) => {
+            e.preventDefault();
+            if (xashActive) { xashKeyAction(keyCode, true); return; }
+            engine.sendKeyEvent(keyCode, true);
+        };
+        const release = (e) => {
+            e.preventDefault();
+            if (xashActive) { xashKeyAction(keyCode, false); return; }
+            engine.sendKeyEvent(keyCode, false);
+        };
         btn.addEventListener('touchstart', press, { passive: false });
         btn.addEventListener('touchend', release, { passive: false });
         btn.addEventListener('touchcancel', release, { passive: false });
@@ -347,6 +457,7 @@ function setupEventListeners() {
 
     engine.onExitCallback = () => {
         if (_suppressExitCallback) return;
+        resetVirtualControls();
         syncGameUI('انتهت اللعبة');
         showLoading(false);
         if ($id('game-screen')?.classList.contains('active')) {
@@ -466,7 +577,8 @@ function initSidebarSearch() {
 /* ================= Hush-DOS: بطاقات GoldSrc التعريفية ================= */
 function handleGoldsrcInfo(title) {
     const name = title || 'اللعبة';
-    toast(`${name}: محرك GoldSrc لنظام ويندوز أصلي ولا يعمل داخل DOSBox/WebAssembly. استخدم زر «العب البديل DOS» لتشغيل بديل DOS يعمل فعلياً هنا.`);
+    showModal('library-modal');
+    toast(`${name}: تعمل فعلياً بمحرك Xash3D المفتوح من مجلداتك (valve / cstrike) — ارفع المجلد أو ملف ZIP ثم اضغط زر التشغيل في بطاقتها بالأسفل.`);
 }
 function initGoldsrcCards() {
     document.querySelectorAll('.btn-goldsrc-info').forEach((btn) => {
@@ -480,8 +592,12 @@ function initGoldsrcCards() {
 /* ================= Hush-DOS: أزرار الشريط والتنقل ================= */
 function initHushUI() {
     initTheme();
+    initFpsSetting();
     initSidebarSearch();
     initGoldsrcCards();
+    initGoldsrcUpload();
+    initRotateHint();
+    initXashLook();
     initJoystick();
     initGamepad();
     initTvMode();
@@ -495,6 +611,7 @@ function initHushUI() {
     });
     bindHandler('btn-hints', 'click', () => {
         const off = document.body.classList.toggle('hints-off');
+        document.body.classList.toggle('hints-on', !off);
         $id('btn-hints')?.setAttribute('aria-pressed', String(!off));
         toast(off ? 'تم إخفاء تلميحات التحكم' : 'تم إظهار تلميحات التحكم');
     });
@@ -522,23 +639,46 @@ const dirState = {
     pad: { up: false, down: false, left: false, right: false },
     sent: { up: false, down: false, left: false, right: false },
 };
+const XASH_DIR_CMDS = { up: '+forward', down: '+back', left: '+moveleft', right: '+moveright' };
 function syncDirs() {
     ['up', 'down', 'left', 'right'].forEach((d) => {
         const active = !!(dirState.joy[d] || dirState.pad[d]);
         if (active !== dirState.sent[d]) {
             dirState.sent[d] = active;
+            if (xashActive) {
+                const cmd = XASH_DIR_CMDS[d];
+                xashCmd(active ? cmd : '-' + cmd.slice(1));
+                return;
+            }
             try { engine.sendKeyEvent(DIR_KEYS[d], active); } catch (e) { /* تجاهل */ }
         }
     });
 }
 function pulseKey(code) {
+    if (xashActive) { xashKeyAction(code, true); return; }
     try { engine.sendKeyEvent(code, true); } catch (e) { /* تجاهل */ }
     setTimeout(() => { try { engine.sendKeyEvent(code, false); } catch (e) { /* تجاهل */ } }, 90);
 }
 let _weaponIndex = 0;
 function cycleWeapon() {
+    if (xashActive) {
+        _weaponIndex = (_weaponIndex % 5) + 1; // خانات GoldSrc من 1 إلى 5
+        xashCmd('slot' + _weaponIndex);
+        return;
+    }
     _weaponIndex = (_weaponIndex % 7) + 1;
     pulseKey(48 + _weaponIndex);
+}
+/** إعادة ضبط كل حالات التحكم الافتراضي (عصا + يد تحكم + أوامر Xash) */
+function resetVirtualControls() {
+    dirState.joy = { up: false, down: false, left: false, right: false };
+    dirState.pad = { up: false, down: false, left: false, right: false };
+    dirState.sent = { up: false, down: false, left: false, right: false };
+    padHeld.fire = false; padHeld.open = false; padHeld.run = false;
+    Object.keys(xashHoldState).forEach((k) => { xashHoldState[k] = false; });
+    const knob = $id('joystick-knob');
+    if (knob) knob.style.transform = 'translate(-50%, -50%)';
+    $id('touch-joystick')?.classList.remove('is-active');
 }
 
 /* ================= Hush-DOS: عصا اللمس الافتراضية ================= */
@@ -597,6 +737,7 @@ function padButton(gp, i) { return !!gp?.buttons?.[i]?.pressed; }
 function setPadHold(name, code, on) {
     if (padHeld[name] === on) return;
     padHeld[name] = on;
+    if (xashActive) { xashKeyAction(code, on); return; }
     try { engine.sendKeyEvent(code, on); } catch (e) { /* تجاهل */ }
 }
 function releaseAllPad() {
@@ -605,6 +746,10 @@ function releaseAllPad() {
     setPadHold('fire', 341, false);
     setPadHold('open', 32, false);
     setPadHold('run', 340, false);
+    setXashHold('lookR', '+right', false);
+    setXashHold('lookL', '+left', false);
+    setXashHold('lookU', '+lookup', false);
+    setXashHold('lookD', '+lookdown', false);
     padPrev.pressed = [];
     padPrev.dirs = { up: false, down: false, left: false, right: false };
 }
@@ -635,6 +780,15 @@ function pollGamepad() {
         setPadHold('fire', 341, padButton(gp, 0) || padButton(gp, 7));
         setPadHold('open', 32, padButton(gp, 2) || padButton(gp, 5));
         setPadHold('run', 340, padButton(gp, 4));
+        if (xashActive) {
+            // العصا اليمنى للالتفات في GoldSrc
+            const rx = gp.axes?.[2] || 0;
+            const ry = gp.axes?.[3] || 0;
+            setXashHold('lookR', '+right', rx > 0.4);
+            setXashHold('lookL', '+left', rx < -0.4);
+            setXashHold('lookU', '+lookup', ry < -0.4);
+            setXashHold('lookD', '+lookdown', ry > 0.4);
+        }
         if (edge(3)) cycleWeapon();
         if (edge(9)) handlePause();
         if (edge(8)) pulseKey(256);
@@ -771,6 +925,284 @@ function initTvMode() {
     ensureTvHint();
     bindHandler('btn-tv', 'click', () => setTvMode(!isTvOn()));
     document.addEventListener('keydown', handleTvKeys, true);
+}
+
+/* ================= ضبط الفريمات (30 / 60 / غير محدود) ================= */
+const FPS_KEY = 'hush-fps';
+function initFpsSetting() {
+    let saved = '60';
+    try { saved = localStorage.getItem(FPS_KEY) || '60'; } catch (e) { /* تجاهل */ }
+    if (!['30', '60', 'unlimited'].includes(saved)) saved = '60';
+    const sel = $id('fps-select');
+    if (sel) sel.value = saved;
+    engine.setFpsMode(saved);
+    bindHandler('fps-select', 'change', () => {
+        const v = sel ? sel.value : saved;
+        engine.setFpsMode(v);
+        try { localStorage.setItem(FPS_KEY, v); } catch (e) { /* تجاهل */ }
+        const label = v === 'unlimited' ? 'غير محدود' : v;
+        if (xashActive) {
+            toast('ألعاب GoldSrc تعمل بفريمات غير محدودة دائماً (fps_max 0)');
+        } else if (engine.isRunning) {
+            toast(`وضع الفريمات: ${label} — اضغط «إعادة التشغيل» لتطبيقه فوراً على اللعبة الحالية`);
+        } else {
+            toast(`وضع الفريمات: ${label} — سيُطبّق عند تشغيل اللعبة`);
+        }
+    });
+}
+
+/* ================= تنبيه تدوير الهاتف ================= */
+function initRotateHint() {
+    const hint = $id('rotate-hint');
+    if (!hint) return;
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem('hush-rotate-dismissed') === '1'; } catch (e) { /* تجاهل */ }
+    const update = () => {
+        const gameOn = !!$id('game-screen')?.classList.contains('active');
+        const portrait = window.matchMedia?.('(orientation: portrait)')?.matches;
+        const narrow = window.matchMedia?.('(max-width: 760px)')?.matches;
+        hint.hidden = !(gameOn && !dismissed && portrait && narrow);
+    };
+    bindHandler('btn-rotate-dismiss', 'click', () => {
+        dismissed = true;
+        try { sessionStorage.setItem('hush-rotate-dismissed', '1'); } catch (e) { /* تجاهل */ }
+        hint.hidden = true;
+    });
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', () => setTimeout(update, 80));
+    setInterval(update, 900);
+    update();
+}
+
+/* ================= رفع مجلدات GoldSrc وتحليلها ================= */
+function normalizeGoldsrcPath(rawPath) {
+    const parts = String(rawPath || '')
+        .replace(/\\/g, '/')
+        .split('/')
+        .filter((s) => s.length && s !== '.');
+    if (!parts.length) return '';
+    for (let i = 0; i < Math.min(3, parts.length); i++) {
+        if (GOLDSRC_MARKERS.includes(parts[i].toLowerCase())) return parts.slice(i).join('/');
+    }
+    return parts.length > 1 ? parts.slice(1).join('/') : parts.join('/');
+}
+function formatMB(bytes) {
+    return (Number(bytes || 0) / 1024 / 1024).toFixed(1) + ' MB';
+}
+/**
+ * تحليل قائمة مسارات مطبّعة لوضع معين.
+ * صالح إذا وُجد مجلد اللعبة (valve/cstrike...) وفيه أي ملفات.
+ */
+function analyzeGoldsrcPaths(normalizedPaths, mode) {
+    const wanted = mode === 'cs' ? ['cstrike'] : ['valve', 'bshift', 'opfor'];
+    const lower = normalizedPaths.map((p) => p.toLowerCase());
+    let gameDir = null;
+    let countInDir = 0;
+    for (const w of wanted) {
+        const c = lower.filter((p) => p.startsWith(w + '/')).length;
+        if (c > countInDir) { countInDir = c; gameDir = w; }
+    }
+    const hasLiblist = gameDir ? lower.some((p) => p === gameDir + '/liblist.gam') : false;
+    const hasMaps = gameDir ? lower.some((p) => p.startsWith(gameDir + '/maps/') && p.endsWith('.bsp')) : false;
+    return {
+        valid: !!gameDir && countInDir > 0,
+        gameDir: gameDir || (mode === 'cs' ? 'cstrike' : 'valve'),
+        countInDir,
+        hasLiblist,
+        hasMaps,
+    };
+}
+function updateGoldsrcUI(mode) {
+    const st = goldsrcState[mode];
+    const prefix = mode === 'cs' ? 'cs' : 'hl';
+    const playBtn = $id('btn-' + prefix + '-play');
+    const info = $id(prefix + '-info');
+    const infoText = $id(prefix + '-info-text');
+    if (playBtn) playBtn.disabled = !st.valid;
+    if (info && infoText) {
+        if (st.valid) {
+            info.hidden = false;
+            const notes = [];
+            if (!st.hasLiblist) notes.push('بدون liblist.gam (وضع Demo/Uplink)');
+            infoText.textContent =
+                `تم اكتشاف ${st.gameDir}/ — ${st.count} ملف (${formatMB(st.size)})` +
+                (notes.length ? ' — ' + notes.join('، ') : '');
+        } else {
+            info.hidden = true;
+            infoText.textContent = '';
+        }
+    }
+}
+function setGoldsrcFromFolder(mode, fileList) {
+    const st = goldsrcState[mode];
+    const prefix = mode === 'cs' ? 'cs' : 'hl';
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const entries = files.map((f) => ({ path: f.webkitRelativePath || f.name, file: f }));
+    const normalized = entries.map((e) => normalizeGoldsrcPath(e.path));
+    const a = analyzeGoldsrcPaths(normalized, mode);
+    st.files = entries;
+    st.zip = null;
+    st.gameDir = a.gameDir;
+    st.valid = a.valid;
+    st.count = files.length;
+    st.size = files.reduce((s, f) => s + (f.size || 0), 0);
+    st.hasLiblist = a.hasLiblist;
+    st.hasMaps = a.hasMaps;
+    const label = $id(prefix + '-folder-label');
+    if (label) label.textContent = `تم اختيار ${files.length} ملف`;
+    const zipLabel = $id(prefix + '-zip-label');
+    if (zipLabel) zipLabel.textContent = mode === 'cs' ? 'أو ملف ZIP' : 'أو ملف ZIP';
+    updateGoldsrcUI(mode);
+    if (a.valid) {
+        toast(`تم اكتشاف مجلد ${a.gameDir}/ بنجاح — اضغط زر التشغيل`);
+    } else {
+        toast(mode === 'cs'
+            ? 'لم يتم العثور على مجلد cstrike داخل الاختيار. اختر المجلد الحاوي على cstrike أو المجلد نفسه.'
+            : 'لم يتم العثور على مجلد valve داخل الاختيار. اختر المجلد الحاوي على valve أو المجلد نفسه.', true);
+    }
+}
+async function setGoldsrcFromZip(mode, zipFile) {
+    const st = goldsrcState[mode];
+    const prefix = mode === 'cs' ? 'cs' : 'hl';
+    const label = $id(prefix + '-zip-label');
+    if (label) label.textContent = 'جارٍ فحص ZIP...';
+    try {
+        if (typeof window.JSZip === 'undefined') throw new Error('مكتبة فك الضغط غير محمّلة');
+        const zip = await window.JSZip.loadAsync(zipFile);
+        const names = [];
+        zip.forEach((path, entry) => { if (!entry.dir) names.push(path); });
+        const normalized = names.map((n) => normalizeGoldsrcPath(n));
+        const a = analyzeGoldsrcPaths(normalized, mode);
+        st.zip = zipFile;
+        st.files = null;
+        st.gameDir = a.gameDir;
+        st.valid = a.valid;
+        st.count = names.length;
+        st.size = zipFile.size;
+        st.hasLiblist = a.hasLiblist;
+        st.hasMaps = a.hasMaps;
+        if (label) label.textContent = `${zipFile.name} (${formatMB(zipFile.size)})`;
+        updateGoldsrcUI(mode);
+        if (a.valid) {
+            toast(`تم اكتشاف ${a.gameDir}/ داخل ملف ZIP — اضغط زر التشغيل`);
+        } else {
+            toast(mode === 'cs'
+                ? 'ملف ZIP لا يحتوي مجلد cstrike. تأكد أن ZIP يحتوي cstrike/liblist.gam أو ملفات اللعبة.'
+                : 'ملف ZIP لا يحتوي مجلد valve. تأكد أن ZIP يحتوي valve/ وملفات اللعبة.', true);
+        }
+    } catch (error) {
+        console.error('خطأ فحص ZIP:', error);
+        if (label) label.textContent = 'أو ملف ZIP';
+        toast('تعذّر فحص ملف ZIP: ' + (error?.message || error), true);
+    }
+}
+function initGoldsrcUpload() {
+    bindHandler('hl-folder-input', 'change', (e) => setGoldsrcFromFolder('hl', e.target.files));
+    bindHandler('cs-folder-input', 'change', (e) => setGoldsrcFromFolder('cs', e.target.files));
+    bindHandler('hl-zip-input', 'change', (e) => {
+        const f = e.target.files?.[0];
+        if (f) setGoldsrcFromZip('hl', f);
+    });
+    bindHandler('cs-zip-input', 'change', (e) => {
+        const f = e.target.files?.[0];
+        if (f) setGoldsrcFromZip('cs', f);
+    });
+    bindHandler('btn-hl-play', 'click', () => startGoldsrc('hl'));
+    bindHandler('btn-cs-play', 'click', () => startGoldsrc('cs'));
+}
+
+/* ================= تشغيل GoldSrc ================= */
+async function startGoldsrc(mode) {
+    const st = goldsrcState[mode];
+    if (!st || (!st.files && !st.zip) || !st.valid) {
+        toast('اختر أولاً مجلد اللعبة (valve/cstrike) أو ملف ZIP صالح', true);
+        return;
+    }
+    const title = mode === 'cs' ? 'Counter-Strike 1.6' : 'Half-Life';
+    await playWithLoader(title, async () => {
+        _xashLoading = true;
+        const canvas = $id('xash-canvas');
+        const stage = document.querySelector('.dos-stage');
+        if (!canvas) throw new Error('عنصر canvas الخاص بـ GoldSrc غير موجود');
+        canvas.hidden = false;
+        stage?.classList.add('xash-active');
+        engine.updateStatus('تحميل محرك Xash3D...');
+        engine.updateProgress(5);
+        let loader;
+        try {
+            // المسار يُحسب من عنوان الصفحة (لا من main.js) ليعمل في أي مجلد نشر
+            const loaderUrl = new URL('js/xash-loader.js', document.baseURI).href;
+            loader = await import(loaderUrl);
+        } catch (e) {
+            throw new Error('تعذّر تحميل مُحمّل GoldSrc (js/xash-loader.js): ' + (e?.message || e));
+        }
+        const xash = await loader.startXash({
+            canvas,
+            mode,
+            files: st.files,
+            zipFile: st.zip,
+            gameDir: st.gameDir,
+            onProgress: (pct, text) => {
+                engine.updateProgress(pct);
+                if (text) engine.updateStatus(text);
+            },
+        });
+        xashActive = xash;
+        xashMode = mode;
+        xashIsPaused = false;
+        _xashLoading = false;
+        engine.currentTitle = title;
+        engine.isRunning = true;
+        engine.isPaused = false;
+        startXashFpsMonitor();
+        // fps_max 0 موجود أصلاً في وسائط الإطلاق؛ نعيده بعد استقرار الإقلاع
+        // لأن تنفيذ أوامر الكونسول قبل اكتمال تهيئة المحرك قد يسبب خطأ _Mem_Alloc
+        const startedXash = xash;
+        setTimeout(() => { if (xashActive === startedXash) xashCmd('fps_max 0'); }, 3000);
+        console.log('Xash3D جاهز:', title);
+    });
+}
+
+/* ================= سحب بالإصبع على كانفس Xash للالتفات ================= */
+function initXashLook() {
+    const canvas = $id('xash-canvas');
+    if (!canvas) return;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    let accX = 0;
+    let accY = 0;
+    canvas.addEventListener('pointerdown', (e) => {
+        if (!xashActive) return;
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        accX = 0; accY = 0;
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* تجاهل */ }
+        // ملاحظة: لا نستدعي preventDefault هنا حتى تصل أحداث الماوس المتوافقة
+        // إلى قوائم المحرك (GameUI) ونقراتها؛ التمرير ممنوع بـ touch-action:none
+    });
+    canvas.addEventListener('pointermove', (e) => {
+        if (!dragging || !xashActive) return;
+        accX += e.clientX - lastX;
+        accY += e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        const step = 9;
+        let guard = 0;
+        while (accX > step && guard++ < 6) { xashPulse('+right', 45); accX -= step; }
+        while (accX < -step && guard++ < 6) { xashPulse('+left', 45); accX += step; }
+        while (accY > step && guard++ < 6) { xashPulse('+lookdown', 45); accY -= step; }
+        while (accY < -step && guard++ < 6) { xashPulse('+lookup', 45); accY += step; }
+    });
+    const end = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        accX = 0; accY = 0;
+    };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => canvas.addEventListener(ev, end));
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
 /* ================= التهيئة ================= */

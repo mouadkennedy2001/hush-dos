@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Hush-DOS — مكتبة ألعاب DOS في المتصفح</title>
     <meta name="description" content="Hush-DOS: تشغيل DOOM II وألعاب MS-DOS الكلاسيكية داخل المتصفح عبر DOSBox و WebAssembly، مع تحكم لمس ويد تحكم ووضع تلفاز.">
     <link rel="stylesheet" href="css/style.css">
@@ -44,6 +44,8 @@
         <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></g></symbol>
         <symbol id="i-atom" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)"/></g></symbol>
         <symbol id="i-sword" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5 20 3l-.5 5.5L8 20l-2.5-.5L5 17 14.5 3.5z"/><path d="m13 7 4 4M5 17l2 2M3 21l2-2"/></g></symbol>
+        <symbol id="i-rotate" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M4.5 12a7.5 7.5 0 0 1 3-5.6M19.5 12a7.5 7.5 0 0 1-3 5.6"/></g></symbol>
+        <symbol id="i-gauge" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15 15.5 8.5"/><path d="M4 16a8.5 8.5 0 1 1 16 0z"/></g></symbol>
     </defs>
 </svg>
 
@@ -109,7 +111,7 @@
                 <li><button type="button" class="side-game btn-goldsrc-info" data-title="Counter-Strike" data-search="counter strike كاونتر سترايك cs goldsrc"><svg class="ic"><use href="#i-target"/></svg><span>Counter-Strike</span><span class="side-badge">GoldSrc</span></button></li>
                 <li><button type="button" class="side-game btn-open-library"><svg class="ic"><use href="#i-upload"/></svg><span>شغّل لعبتك الخاصة</span></button></li>
             </ul>
-            <p class="side-note">ألعاب GoldSrc تعمل بمحرك ويندوز أصلي ولا يمكن تشغيلها في DOSBox — بطاقاتها تعريفية.</p>
+            <p class="side-note">Half-Life وCounter-Strike تعملان فعلياً بمحرك Xash3D المفتوح من مجلداتك (valve / cstrike) — افتح المكتبة لرفع مجلد اللعبة أو ملف ZIP.</p>
         </aside>
         <div class="splash-main">
     <section class="hero">
@@ -132,6 +134,7 @@
         <ul class="hero-chips">
             <li><svg class="ic"><use href="#i-check"/></svg> مكتبة js-dos محلية (v8.3.12)</li>
             <li><svg class="ic"><use href="#i-gamepad"/></svg> دعم لوحة مفاتيح ولمس</li>
+            <li><svg class="ic"><use href="#i-gauge"/></svg> فريمات 30 / 60 / غير محدود</li>
             <li><svg class="ic"><use href="#i-upload"/></svg> شغّل ألعابك الخاصة من الجهاز</li>
         </ul>
     </section>
@@ -221,6 +224,14 @@
 
     <div class="dos-stage">
         <div id="dos-container" class="dos-container"></div>
+        <canvas id="xash-canvas" class="xash-canvas" hidden aria-label="منطقة عرض لعبة GoldSrc (اسحب بإصبعك للالتفات)"></canvas>
+
+        <!-- تنبيه تدوير الهاتف أثناء اللعب -->
+        <div id="rotate-hint" class="rotate-hint" hidden role="status">
+            <svg class="ic"><use href="#i-rotate"/></svg>
+            <span>لأفضل تجربة دوّر هاتفك أفقياً أثناء اللعب</span>
+            <button type="button" class="btn btn-secondary btn-rotate-dismiss" id="btn-rotate-dismiss">فهمت</button>
+        </div>
 
         <!-- طبقة التحميل -->
         <div id="loading-screen" class="loading-overlay">
@@ -250,7 +261,15 @@
 
     <div class="status-bar" aria-label="حالة اللعبة">
         <div class="gstat"><span class="gstat-label">اللعبة</span><span class="gstat-value" id="stat-game">—</span></div>
-        <div class="gstat"><span class="gstat-label">الإطارات</span><span class="gstat-value" id="stat-fps">0</span></div>
+        <div class="gstat"><span class="gstat-label">الإطارات/ث</span><span class="gstat-value" id="stat-fps">0</span></div>
+        <div class="gstat gstat-fps">
+            <span class="gstat-label"><svg class="ic"><use href="#i-gauge"/></svg> الفريمات المستهدفة</span>
+            <select id="fps-select" class="fps-select" aria-label="ضبط الفريمات المستهدفة" title="30 أو 60 أو غير محدود — يُطبّق عند بدء اللعبة (أعد التشغيل للتطبيق الفوري)">
+                <option value="30">30</option>
+                <option value="60" selected>60</option>
+                <option value="unlimited">غير محدود</option>
+            </select>
+        </div>
         <div class="gstat"><span class="gstat-label">الحالة</span><span class="gstat-value" id="stat-status">جاهز</span></div>
         <div class="gstat"><span class="gstat-label">الصوت</span><span class="gstat-value" id="stat-sound">يعمل</span></div>
     </div>
@@ -329,23 +348,45 @@
                 </article>
             </div>
 
-            <h4 class="upload-title"><svg class="ic"><use href="#i-atom"/></svg> GoldSrc — بطاقات تعريفية (محرك ويندوز)</h4>
-            <p class="hint goldsrc-note"><svg class="ic"><use href="#i-warn"/></svg><span>ألعاب GoldSrc مبنية بمحرك ويندوز أصلي ولا يمكن تشغيلها داخل DOSBox/WebAssembly. هذه البطاقات تعريفية، مع زر لتشغيل بديل DOS قريب الروح يعمل فعلياً هنا.</span></p>
+            <h4 class="upload-title"><svg class="ic"><use href="#i-atom"/></svg> GoldSrc — شغّل نسختك الأصلية بمحرك Xash3D</h4>
+            <p class="hint goldsrc-note"><svg class="ic"><use href="#i-info"/></svg><span>ملفات Half-Life وCounter-Strike الأصلية مبنية لويندوز، لذا تُشغّل هنا بمحرك <b>Xash3D FWGS</b> المفتوح (نسخة WebAssembly) مع ملفاتك أنت: ارفع مجلد اللعبة الحاوي على <code>valve</code> أو <code>cstrike</code> أو ملف ZIP يحتويه. الفريمات في GoldSrc غير محدودة دائماً. تبقى أزرار البدائل DOS لمن لا يملك الملفات الأصلية.</span></p>
             <div class="games-grid">
-                <article class="game-card game-card-info">
+                <article class="game-card game-card-goldsrc">
                     <svg class="ic card-icon"><use href="#i-atom"/></svg>
-                    <h4>Half-Life</h4><p>تحفة Valve ‏(1998) بمحرك GoldSrc لنظام ويندوز — لا توجد نسخة DOS لها. البديل المقترح: Quake لأجواء التصويب ثلاثي الأبعاد المبكرة.</p>
+                    <h4>Half-Life <span class="side-badge">GoldSrc</span></h4>
+                    <p>تحفة Valve ‏(1998). اختر مجلداً يحتوي <code>valve</code> (مثال: مجلد Half-Life من Steam) أو ملف ZIP بداخله <code>valve</code>، وسيُشغّل بالمحرك المفتوح مباشرة من مجلدك.</p>
+                    <div class="goldsrc-inputs">
+                        <label class="file-label" for="hl-folder-input"><svg class="ic"><use href="#i-folder"/></svg><span id="hl-folder-label">اختر مجلد valve</span></label>
+                        <input type="file" id="hl-folder-input" webkitdirectory multiple hidden>
+                        <label class="file-label" for="hl-zip-input"><svg class="ic"><use href="#i-disc"/></svg><span id="hl-zip-label">أو ملف ZIP</span></label>
+                        <input type="file" id="hl-zip-input" accept=".zip" hidden>
+                    </div>
+                    <div class="wad-info" id="hl-info" hidden>
+                        <svg class="ic"><use href="#i-check"/></svg><span id="hl-info-text"></span>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block" id="btn-hl-play" disabled><svg class="ic"><use href="#i-play"/></svg><span>تشغيل Half-Life بمحرك Xash3D</span></button>
                     <div class="btn-row">
                         <button type="button" class="btn btn-secondary btn-goldsrc-info" data-title="Half-Life"><svg class="ic"><use href="#i-info"/></svg><span>معلومات التوافق</span></button>
-                        <button type="button" class="btn btn-primary btn-play-game" data-game="quake" data-url="games/quake.jsdos" data-title="Quake — بديل DOS لـ Half-Life"><svg class="ic"><use href="#i-play"/></svg><span>العب البديل DOS</span></button>
+                        <button type="button" class="btn btn-ghost btn-play-game" data-game="quake" data-url="games/quake.jsdos" data-title="Quake — بديل DOS لـ Half-Life"><svg class="ic"><use href="#i-play"/></svg><span>العب البديل DOS</span></button>
                     </div>
                 </article>
-                <article class="game-card game-card-info">
+                <article class="game-card game-card-goldsrc">
                     <svg class="ic card-icon"><use href="#i-target"/></svg>
-                    <h4>Counter-Strike</h4><p>بدأ موداً لـ Half-Life ‏(1999) ويعتمد GoldSrc وخوادم ويندوز — لن يعمل في DOSBox. البديل المقترح: Duke Nukem 3D لقتال سريع بمنظور الشخص الأول.</p>
+                    <h4>Counter-Strike 1.6 <span class="side-badge">GoldSrc</span></h4>
+                    <p>النسخة الكلاسيكية ‏(1.6). اختر مجلداً يحتوي <code>cstrike</code> أو ملف ZIP بداخله <code>cstrike</code>، وسيُشغّل بمحرك Xash3D مع مكتبات CS المفتوحة وفريمات غير محدودة.</p>
+                    <div class="goldsrc-inputs">
+                        <label class="file-label" for="cs-folder-input"><svg class="ic"><use href="#i-folder"/></svg><span id="cs-folder-label">اختر مجلد cstrike</span></label>
+                        <input type="file" id="cs-folder-input" webkitdirectory multiple hidden>
+                        <label class="file-label" for="cs-zip-input"><svg class="ic"><use href="#i-disc"/></svg><span id="cs-zip-label">أو ملف ZIP</span></label>
+                        <input type="file" id="cs-zip-input" accept=".zip" hidden>
+                    </div>
+                    <div class="wad-info" id="cs-info" hidden>
+                        <svg class="ic"><use href="#i-check"/></svg><span id="cs-info-text"></span>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block" id="btn-cs-play" disabled><svg class="ic"><use href="#i-play"/></svg><span>تشغيل Counter-Strike بمحرك Xash3D</span></button>
                     <div class="btn-row">
                         <button type="button" class="btn btn-secondary btn-goldsrc-info" data-title="Counter-Strike"><svg class="ic"><use href="#i-info"/></svg><span>معلومات التوافق</span></button>
-                        <button type="button" class="btn btn-primary btn-play-game" data-game="duke3d" data-url="games/duke3d.jsdos" data-title="Duke Nukem 3D — بديل DOS لـ Counter-Strike"><svg class="ic"><use href="#i-play"/></svg><span>العب البديل DOS</span></button>
+                        <button type="button" class="btn btn-ghost btn-play-game" data-game="duke3d" data-url="games/duke3d.jsdos" data-title="Duke Nukem 3D — بديل DOS لـ Counter-Strike"><svg class="ic"><use href="#i-play"/></svg><span>العب البديل DOS</span></button>
                     </div>
                 </article>
             </div>
@@ -408,7 +449,9 @@
                     <tr><td><kbd>Tab</kbd></td><td>الخريطة</td></tr>
                     <tr><td><kbd>P</kbd></td><td>إيقاف / استئناف اللعبة</td></tr>
                     <tr><td><kbd>F11</kbd></td><td>ملء الشاشة</td></tr>
+                    <tr><td>مبدّل الفريمات (شريط الحالة)</td><td>30 أو 60 أو غير محدود لألعاب DOS — يُطبّق عند بدء اللعبة أو بإعادة التشغيل؛ ألعاب GoldSrc غير محدودة دائماً</td></tr>
                     <tr><td><kbd>Esc</kbd></td><td>القوائم داخل اللعبة</td></tr>
+                    <tr><td>Half-Life / CS 1.6 (GoldSrc)</td><td>نفس عصا الحركة تُصبح تقدم/تراجع وحركة جانبية، والسحب بالإصبع على الشاشة للالتفات، وزر الإطلاق <kbd>+attack</kbd> وزر الفتح <kbd>+use</kbd> وزر السلاح يبدّل 1–5</td></tr>
                     <tr><td>عصا اللمس اليسرى</td><td>الحركة والالتفاف على الجوال (تظهر تلقائياً أو من زر يد التحكم)</td></tr>
                     <tr><td>العصا اليسرى / <kbd>D-pad</kbd></td><td>يد التحكم: الحركة داخل اللعبة والتنقل في الواجهة والقوائم</td></tr>
                     <tr><td><kbd>A</kbd> أو <kbd>RT</kbd></td><td>إطلاق النار في يد التحكم</td></tr>
@@ -436,7 +479,8 @@
             <ul>
                 <li><svg class="ic"><use href="#i-check"/></svg> DOOM II بملفات كلاسيكية أصلية + دعم WAD مخصص.</li>
                 <li><svg class="ic"><use href="#i-check"/></svg> حزم جاهزة: DOOM II، DOOM، Wolfenstein 3D، Heretic، Duke Nukem 3D، Quake، Prince of Persia، Catacomb 3-D، Digger.</li>
-                <li><svg class="ic"><use href="#i-check"/></svg> بطاقات GoldSrc تعريفية لـ Half-Life وCounter-Strike مع بدائل DOS قابلة للتشغيل (لأن محرك GoldSrc ويندوز أصلي لا يعمل في DOSBox).</li>
+                <li><svg class="ic"><use href="#i-check"/></svg> Half-Life وCounter-Strike 1.6 تعملان فعلياً بمحرك Xash3D FWGS المفتوح (WebAssembly) من مجلداتك أنت (<code>valve</code> / <code>cstrike</code>) أو ملف ZIP، مع بدائل DOS لمن لا يملك الملفات الأصلية.</li>
+                <li><svg class="ic"><use href="#i-check"/></svg> ضبط فريمات: 30 / 60 / غير محدود لألعاب DOS (60 افتراضياً ومحفوظ)، و<code>fps_max 0</code> غير محدود لألعاب GoldSrc.</li>
                 <li><svg class="ic"><use href="#i-check"/></svg> تحكم كامل: لوحة مفاتيح + عصا لمس افتراضية + يد تحكم حقيقية + وضع تلفاز بالأسهم والكنترولر.</li>
                 <li><svg class="ic"><use href="#i-check"/></svg> تصميما Steam حديث وكلاسيكي (2003) مع زر تبديل فوري وحفظ اختيارك.</li>
                 <li><svg class="ic"><use href="#i-check"/></svg> تشغيل حزم <code>.jsdos</code> وملفات DOS خام من جهازك.</li>
@@ -450,6 +494,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="lib/js-dos/js-dos.js"></script>
+<script src="lib/jszip.min.js"></script>
 <script src="js/game-engine.js"></script>
 <script src="js/main.js"></script>
 </body>
